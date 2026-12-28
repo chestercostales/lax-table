@@ -151,6 +151,26 @@
     gap: 8px;
   }
 
+  .team-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .color-picker {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+  .color-picker::-webkit-color-swatch { border: none; border-radius: 6px; }
+
   .team-name {
     background: transparent;
     border: 1px dashed transparent;
@@ -163,6 +183,7 @@
     padding: 3px 4px;
     border-radius: 6px;
     text-align: center;
+    min-width: 0;
   }
   .team-name:focus {
     outline: none;
@@ -340,6 +361,18 @@
     text-transform: uppercase;
     color: var(--muted);
     letter-spacing: 0.5px;
+  }
+  .btn-add-home {
+    background: var(--home);
+    border-color: var(--home);
+    padding: 7px 11px;
+    font-size: 13px;
+  }
+  .btn-add-away {
+    background: var(--away);
+    border-color: var(--away);
+    padding: 7px 11px;
+    font-size: 13px;
   }
   .pen-list {
     display: flex;
@@ -586,6 +619,7 @@
     .main-clock { font-size: 48px; padding: 4px 8px; }
     .score-display { font-size: 48px; }
     .team-name { font-size: 15px; }
+    .color-picker { width: 24px; height: 24px; }
     .btn-goal { font-size: 15px; padding: 10px 4px; }
     .btn-start, .btn-pause { font-size: 17px; padding: 11px; }
     .btn-horn { font-size: 14px; padding: 11px 6px; }
@@ -631,7 +665,10 @@
   <div class="scoreboard">
     <!-- HOME -->
     <div class="card home-bar home-card">
-      <input id="homeName" class="team-name" value="HOME" onchange="saveState()" />
+      <div class="team-header">
+        <input id="homeColor" class="color-picker" type="color" value="#2f81f7" oninput="changeTeamColor('home', this.value)" title="Pick Home Team Color" />
+        <input id="homeName" class="team-name" value="HOME" oninput="onTeamNameInput()" onchange="saveState()" />
+      </div>
       <div id="homeScore" class="score-display">0</div>
       <div class="score-btns">
         <button onclick="changeScore('home', -1)">−1</button>
@@ -683,7 +720,10 @@
 
     <!-- AWAY -->
     <div class="card away-bar away-card">
-      <input id="awayName" class="team-name" value="AWAY" onchange="saveState()" />
+      <div class="team-header">
+        <input id="awayColor" class="color-picker" type="color" value="#f85149" oninput="changeTeamColor('away', this.value)" title="Pick Away Team Color" />
+        <input id="awayName" class="team-name" value="AWAY" oninput="onTeamNameInput()" onchange="saveState()" />
+      </div>
       <div id="awayScore" class="score-display">0</div>
       <div class="score-btns">
         <button onclick="changeScore('away', -1)">−1</button>
@@ -700,16 +740,16 @@
   <div class="penalties-grid">
     <div class="card home-bar">
       <div class="pen-header">
-        <h3>Home Penalties</h3>
-        <button onclick="openPenaltyModal('home')" style="background:var(--home);border-color:var(--home);padding:7px 11px;font-size:13px;">+ Penalty</button>
+        <h3 id="homePenHeading">HOME Penalties</h3>
+        <button class="btn-add-home" onclick="openPenaltyModal('home')">+ Penalty</button>
       </div>
       <div id="homePens" class="pen-list"></div>
     </div>
 
     <div class="card away-bar">
       <div class="pen-header">
-        <h3>Away Penalties</h3>
-        <button onclick="openPenaltyModal('away')" style="background:var(--away);border-color:var(--away);padding:7px 11px;font-size:13px;">+ Penalty</button>
+        <h3 id="awayPenHeading">AWAY Penalties</h3>
+        <button class="btn-add-away" onclick="openPenaltyModal('away')">+ Penalty</button>
       </div>
       <div id="awayPens" class="pen-list"></div>
     </div>
@@ -763,7 +803,7 @@
 <script>
   const PERIODS = ["Q1", "Q2", "Q3", "Q4", "OT"];
   const PRESET_LENS = [8, 10, 12, 20, 25];
-  const STORAGE_KEY = "lax_table_v4";
+  const STORAGE_KEY = "lax_table_v5";
 
   let state = {
     mode: "stop", // 'stop' | 'running1x' | 'running' (1.5x)
@@ -773,6 +813,8 @@
     logTab: "timeline",
     homeName: "HOME",
     awayName: "AWAY",
+    homeColor: "#2f81f7",
+    awayColor: "#f85149",
     homeScore: 0,
     awayScore: 0,
     homeTO: [false, false],
@@ -781,7 +823,7 @@
     clockSec: 12 * 60,
     homePens: [],
     awayPens: [],
-        events: []
+    events: []
   };
 
   let running = false;
@@ -792,6 +834,34 @@
   let modalDur = 60;
   let modalReleasable = true;
 
+  function applyColors() {
+    document.documentElement.style.setProperty("--home", state.homeColor);
+    document.documentElement.style.setProperty("--away", state.awayColor);
+    document.getElementById("homeColor").value = state.homeColor;
+    document.getElementById("awayColor").value = state.awayColor;
+  }
+
+  function changeTeamColor(team, color) {
+    if (team === "home") state.homeColor = color;
+    else state.awayColor = color;
+    applyColors();
+    saveState();
+  }
+
+  function updateTeamHeadings() {
+    const h = (document.getElementById("homeName").value || "HOME").trim() || "HOME";
+    const a = (document.getElementById("awayName").value || "AWAY").trim() || "AWAY";
+    state.homeName = h;
+    state.awayName = a;
+    document.getElementById("homePenHeading").textContent = `${h} Penalties`;
+    document.getElementById("awayPenHeading").textContent = `${a} Penalties`;
+  }
+
+  function onTeamNameInput() {
+    updateTeamHeadings();
+    renderLog();
+  }
+
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -799,6 +869,8 @@
     } catch (e) {}
     document.getElementById("homeName").value = state.homeName;
     document.getElementById("awayName").value = state.awayName;
+    applyColors();
+    updateTeamHeadings();
     syncPeriodSelect();
     document.getElementById("toCountSelect").value = String(state.timeoutsPerTeam);
     syncTOArrays();
@@ -818,8 +890,7 @@
   }
 
   function saveState() {
-    state.homeName = document.getElementById("homeName").value || "HOME";
-    state.awayName = document.getElementById("awayName").value || "AWAY";
+    updateTeamHeadings();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {}
@@ -1332,6 +1403,7 @@
     document.getElementById("modeStop").className = "badge-btn" + (state.mode === "stop" ? " stop-active" : "");
     document.getElementById("modeRunning1x").className = "badge-btn" + (state.mode === "running1x" ? " run1-active" : "");
     document.getElementById("modeRunning").className = "badge-btn" + (state.mode === "running" ? " active" : "");
+    updateTeamHeadings();
     renderClock();
     renderTimeouts();
     renderPenalties();
