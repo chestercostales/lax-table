@@ -93,6 +93,11 @@
     color: #fff;
     border-color: var(--home);
   }
+  .badge-btn.link-active {
+    background: #8957e5;
+    color: #fff;
+    border-color: #8957e5;
+  }
   .reg-select {
     padding: 6px 8px;
     font-size: 13px;
@@ -200,6 +205,8 @@
   .to-dots {
     display: flex;
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   .to-dot {
     width: 22px;
@@ -274,6 +281,17 @@
     border-color: var(--amber);
     color: #111;
     font-size: 16px;
+  }
+
+  .link-row {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  .link-row button {
+    width: 100%;
+    padding: 6px 10px;
+    font-size: 12px;
   }
 
   .adjust-row {
@@ -397,6 +415,68 @@
     color: var(--muted);
   }
 
+  /* Game Log & Player Summary */
+  .log-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .log-tabs {
+    display: flex;
+    gap: 6px;
+  }
+  .log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .log-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .log-time {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    color: var(--muted);
+    min-width: 64px;
+  }
+  .player-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .player-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .player-card h4 {
+    margin: 0 0 6px 0;
+    font-size: 12px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .player-stat-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--panel-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .player-stat-row:last-child { border-bottom: none; }
+
   /* Modal */
   .modal-backdrop {
     position: fixed;
@@ -471,7 +551,7 @@
     font-weight: 600;
   }
 
-  /* Mobile Phone Layout (Portrait < 720px): Clock on top, HOME & AWAY side-by-side! */
+  /* Mobile Phone Layout (Portrait < 720px) */
   @media (max-width: 720px) {
     .app { padding: 7px; gap: 8px; }
     .scoreboard {
@@ -487,7 +567,9 @@
     .team-name { font-size: 15px; }
     .btn-goal { font-size: 15px; padding: 10px 4px; }
     .btn-start, .btn-pause { font-size: 17px; padding: 11px; }
-    .btn-horn { font-size: 14px; padding: 11
+    .btn-horn { font-size: 14px; padding: 11px 6px; }
+    .penalties-grid { grid-template-columns: 1fr; gap: 8px; }
+    .player-grid { grid-template-columns: 1fr; }
     .pen-time { font-size: 20px; min-width: 52px; }
   }
 </style>
@@ -505,12 +587,18 @@
       <button id="modeStop" class="badge-btn" onclick="setMode('stop')">Stop (1×)</button>
     </div>
     <div class="topbar-group">
-      <select id="periodLenSelect" class="reg-select" onchange="changePeriodLen()" title="Quarter/Half length for rollover math">
+      <select id="periodLenSelect" class="reg-select" onchange="changePeriodLen()" title="Quarter/Half length">
         <option value="12">12m Qtr</option>
         <option value="10">10m Qtr</option>
         <option value="8">8m Qtr</option>
         <option value="20">20m Half</option>
         <option value="25">25m Half</option>
+      </select>
+      <select id="toCountSelect" class="reg-select" onchange="changeTOCount()" title="Timeouts per team">
+        <option value="1">1 TO</option>
+        <option value="2" selected>2 TO</option>
+        <option value="3">3 TO</option>
+        <option value="4">4 TO</option>
       </select>
       <button class="badge-btn" onclick="resetGame()" style="color:#ffa198;">Reset</button>
     </div>
@@ -545,6 +633,10 @@
       <div class="clock-actions">
         <button id="startPauseBtn" class="btn-start" onclick="toggleClock()">START</button>
         <button class="btn-horn" onclick="soundHorn()">HORN</button>
+      </div>
+
+      <div class="link-row">
+        <button id="linkPenBtn" class="badge-btn" onclick="toggleLinkPens()">🔓 Penalties: Unlinked</button>
       </div>
 
       <div class="adjust-row">
@@ -599,6 +691,18 @@
       <div id="awayPens" class="pen-list"></div>
     </div>
   </div>
+
+  <!-- Game Log & Per-Player Penalty Summary -->
+  <div class="card">
+    <div class="log-header">
+      <div class="log-tabs">
+        <button id="tabTimeline" class="badge-btn stop-active" onclick="setLogTab('timeline')">Game Log</button>
+        <button id="tabPlayers" class="badge-btn" onclick="setLogTab('players')">Penalties by Player</button>
+      </div>
+      <button class="badge-btn" onclick="copyLog()">📋 Copy Log</button>
+    </div>
+    <div id="logContent"></div>
+  </div>
 </div>
 
 <!-- Add Penalty Modal -->
@@ -635,11 +739,14 @@
 
 <script>
   const PERIODS = ["Q1", "Q2", "Q3", "Q4", "OT"];
-  const STORAGE_KEY = "lax_table_v2";
+  const STORAGE_KEY = "lax_table_v3";
 
   let state = {
     mode: "running",
     periodLenMin: 12,
+    timeoutsPerTeam: 2,
+    linkPenalties: false,
+    logTab: "timeline",
     homeName: "HOME",
     awayName: "AWAY",
     homeScore: 0,
@@ -649,7 +756,8 @@
     periodIdx: 0,
     clockSec: 12 * 60,
     homePens: [],
-    awayPens: []
+    awayPens: [],
+    events: [] // { ts, type: 'goal'|'penalty'|'release'|'timeout', team, jersey, baseSec, actualSec, releasable, text }
   };
 
   let running = false;
@@ -668,15 +776,26 @@
     document.getElementById("homeName").value = state.homeName;
     document.getElementById("awayName").value = state.awayName;
     document.getElementById("periodLenSelect").value = String(state.periodLenMin);
+    document.getElementById("toCountSelect").value = String(state.timeoutsPerTeam);
+    syncTOArrays();
     renderAll();
   }
 
   function saveState() {
-    state.homeName = document.getElementById("homeName").value || "HOME";
+     state.homeName = document.getElementById("homeName").value || "HOME";
     state.awayName = document.getElementById("awayName").value || "AWAY";
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {}
+  }
+
+  function syncTOArrays() {
+    const n = state.timeoutsPerTeam;
+    ["homeTO", "awayTO"].forEach(k => {
+      const arr = Array.isArray(state[k]) ? state[k].slice(0, n) : [];
+      while (arr.length < n) arr.push(false);
+      state[k] = arr;
+    });
   }
 
   function fmt(sec) {
@@ -686,7 +805,17 @@
     return `${m}:${r.toString().padStart(2, "0")}`;
   }
 
-  // Computes exact game-clock release time, carrying over into the next quarter/OT if needed
+  function currentStamp() {
+    return `${PERIODS[state.periodIdx]} ${fmt(state.clockSec)}`;
+  }
+
+  function addEvent(ev) {
+    state.events.unshift({
+      ts: currentStamp(),
+      ...ev
+    });
+  }
+
   function getReleaseLabel(remainingSec) {
     let pIdx = state.periodIdx;
     let timeLeft = state.clockSec;
@@ -696,7 +825,7 @@
     while (penLeft > timeLeft) {
       penLeft -= timeLeft;
       pIdx += 1;
-      timeLeft = regSec; // carry into next period
+      timeLeft = regSec;
     }
 
     const releaseClock = timeLeft - penLeft;
@@ -744,6 +873,25 @@
     state.periodLenMin = Number(document.getElementById("periodLenSelect").value);
     saveState();
     renderPenalties();
+  }
+
+  function changeTOCount() {
+    state.timeoutsPerTeam = Number(document.getElementById("toCountSelect").value);
+    syncTOArrays();
+    saveState();
+    renderTimeouts();
+  }
+
+  function toggleLinkPens() {
+    state.linkPenalties = !state.linkPenalties;
+    saveState();
+    renderClock();
+  }
+
+  function setLogTab(tab) {
+    state.logTab = tab;
+    saveState();
+    renderLog();
   }
 
   function toggleClock() {
@@ -794,7 +942,21 @@
   }
 
   function adjustClock(delta) {
+    const oldClock = state.clockSec;
     state.clockSec = Math.max(0, state.clockSec + delta);
+    const actualDelta = state.clockSec - oldClock;
+
+    if (state.linkPenalties && actualDelta !== 0) {
+      ["homePens", "awayPens"].forEach(key => {
+        const list = state[key];
+        const activeCount = Math.min(3, list.length);
+        for (let i = 0; i < activeCount; i++) {
+          list[i].remaining = Math.max(0, list[i].remaining + actualDelta);
+        }
+        state[key] = list.filter(p => p.remaining > 0);
+      });
+    }
+
     saveState();
     renderClock();
     renderPenalties();
@@ -821,9 +983,12 @@
 
   function changeScore(team, delta) {
     const key = team === "home" ? "homeScore" : "awayScore";
+    const teamName = team === "home" ? state.homeName : state.awayName;
     state[key] = Math.max(0, state[key] + delta);
 
     if (delta === 1) {
+      addEvent({ type: "goal", team, text: `⚽ ${teamName} GOAL (${state.homeScore}–${state.awayScore})` });
+
       const oppKey = team === "home" ? "awayPens" : "homePens";
       const oppName = team === "home" ? state.awayName : state.homeName;
       const list = state[oppKey];
@@ -838,6 +1003,7 @@
       });
       if (released.length > 0) {
         state[oppKey] = kept;
+        addEvent({ type: "release", team: team === "home" ? "away" : "home", text: `Released ${oppName} ${released.join(", ")} (Goal)` });
         showToast(`GOAL! Released ${oppName} ${released.join(", ")}`);
         beep(520, 0.2, "triangle");
       }
@@ -849,9 +1015,14 @@
 
   function toggleTO(team, idx) {
     const key = team === "home" ? "homeTO" : "awayTO";
+    const teamName = team === "home" ? state.homeName : state.awayName;
     state[key][idx] = !state[key][idx];
+    if (state[key][idx]) {
+      addEvent({ type: "timeout", team, text: `⏱ ${teamName} Timeout` });
+    }
     saveState();
     renderTimeouts();
+    renderLog();
   }
 
   function openPenaltyModal(team) {
@@ -897,15 +1068,30 @@
     const jersey = document.getElementById("penJersey").value.trim() || "?";
     const actualSec = state.mode === "running" ? Math.round(modalDur * 1.5) : modalDur;
     const key = modalTeam === "home" ? "homePens" : "awayPens";
+    const teamName = modalTeam === "home" ? state.homeName : state.awayName;
+    const relLabel = getReleaseLabel(actualSec);
+
     state[key].push({
       id: Date.now() + Math.random(),
       jersey,
       remaining: actualSec,
       releasable: modalReleasable
     });
+
+    addEvent({
+      type: "penalty",
+      team: modalTeam,
+      jersey,
+      baseSec: modalDur,
+      actualSec,
+      releasable: modalReleasable,
+      text: `🟨 ${teamName} #${jersey} — ${fmt(actualSec)} ${modalReleasable ? "R" : "NR"} (${relLabel})`
+    });
+
     closePenaltyModal();
     saveState();
     renderPenalties();
+    renderLog();
   }
 
   function removePenalty(team, id) {
@@ -915,17 +1101,36 @@
     renderPenalties();
   }
 
+  function copyLog() {
+    const lines = [
+      `LAX Table Summary — ${state.homeName} ${state.homeScore} vs ${state.awayName} ${state.awayScore} (${currentStamp()})`,
+      "",
+      "GAME LOG:"
+    ];
+    if (state.events.length === 0) {
+      lines.push("  (No events recorded)");
+    } else {
+      state.events.slice().reverse().forEach(ev => {
+        lines.push(`  [${ev.ts}] ${ev.text}`);
+      });
+    }
+    navigator.clipboard?.writeText(lines.join("\n"))
+      .then(() => showToast("Game log copied!"))
+      .catch(() => showToast("Copy failed—select manually"));
+  }
+
   function resetGame() {
-    if (!confirm("Reset scores, clock, timeouts, and all penalties?")) return;
+    if (!confirm("Reset scores, clock, timeouts, penalties, and game log?")) return;
     pauseClock();
     state.homeScore = 0;
     state.awayScore = 0;
-    state.homeTO = [false, false];
-    state.awayTO = [false, false];
+    state.homeTO = Array(state.timeoutsPerTeam).fill(false);
+    state.awayTO = Array(state.timeoutsPerTeam).fill(false);
     state.periodIdx = 0;
     state.clockSec = state.periodLenMin * 60;
     state.homePens = [];
     state.awayPens = [];
+    state.events = [];
     saveState();
     renderAll();
   }
@@ -940,6 +1145,15 @@
     const btn = document.getElementById("startPauseBtn");
     btn.textContent = running ? "PAUSE" : "START";
     btn.className = running ? "btn-pause" : "btn-start";
+
+    const linkBtn = document.getElementById("linkPenBtn");
+    if (state.linkPenalties) {
+      linkBtn.textContent = "🔗 Penalties: Linked (Adjusts Together)";
+      linkBtn.className = "badge-btn link-active";
+    } else {
+      linkBtn.textContent = "🔓 Penalties: Unlinked (Clock Only)";
+      linkBtn.className = "badge-btn";
+    }
   }
 
   function renderTimeouts() {
@@ -982,6 +1196,48 @@
     });
   }
 
+  function renderLog() {
+    const isTimeline = state.logTab === "timeline";
+    document.getElementById("tabTimeline").className = "badge-btn" + (isTimeline ? " stop-active" : "");
+    document.getElementById("tabPlayers").className = "badge-btn" + (!isTimeline ? " stop-active" : "");
+
+    const container = document.getElementById("logContent");
+    if (isTimeline) {
+      if (state.events.length === 0) {
+        container.innerHTML = `<div class="pen-empty">Goals, penalties, and timeouts will appear here.</div>`;
+        return;
+      }
+      container.innerHTML = `<div class="log-list">` +
+        state.events.map(ev => `
+          <div class="log-row">
+            <span class="log-time">${ev.ts}</span>
+            <span>${ev.text}</span>
+          </div>
+        `).join("") + `</div>`;
+    } else {
+      const grouped = { home: {}, away: {} };
+      state.events.filter(e => e.type === "penalty").forEach(e => {
+        const g = grouped[e.team];
+        if (!g[e.jersey]) g[e.jersey] = { count: 0, sec: 0 };
+        g[e.jersey].count += 1;
+        g[e.jersey].sec += e.actualSec || 0;
+      });
+
+      const buildTeamBox = (teamKey, label) => {
+        const entries = Object.entries(grouped[teamKey]).sort((a, b) => b[1].sec - a[1].sec);
+        if (entries.length === 0) {
+          return `<div class="player-card"><h4>${label}</h4><div style="color:var(--muted);">No penalties yet</div></div>`;
+        }
+        return `<div class="player-card"><h4>${label}</h4>` +
+          entries.map(([jersey, d]) =>
+            `<div class="player-stat-row"><strong>#${jersey}</strong><span>${d.count} foul${d.count > 1 ? "s" : ""} · ${fmt(d.sec)}</span></div>`
+          ).join("") + `</div>`;
+      };
+
+      container.innerHTML = `<div class="player-grid">${buildTeamBox("home", state.homeName)}${buildTeamBox("away", state.awayName)}</div>`;
+    }
+  }
+
   function renderAll() {
     document.getElementById("homeScore").textContent = state.homeScore;
     document.getElementById("awayScore").textContent = state.awayScore;
@@ -990,6 +1246,7 @@
     renderClock();
     renderTimeouts();
     renderPenalties();
+    renderLog();
   }
 
   loadState();
