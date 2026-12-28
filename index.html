@@ -88,6 +88,11 @@
     color: #111;
     border-color: var(--amber);
   }
+  .badge-btn.run1-active {
+    background: var(--green);
+    color: #fff;
+    border-color: var(--green);
+  }
   .badge-btn.stop-active {
     background: var(--home);
     color: #fff;
@@ -352,13 +357,29 @@
   }
   .pen-item {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    gap: 6px;
     padding: 9px 10px;
     border-radius: 10px;
     background: var(--bg);
     border: 1px solid var(--border);
+  }
+  .pen-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pen-adj-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .pen-adj-row button {
+    padding: 5px 4px;
+    font-size: 11px;
+    border-radius: 7px;
+    background: var(--panel);
   }
   .pen-item.queued {
     opacity: 0.72;
@@ -583,8 +604,9 @@
   <div class="topbar">
     <div class="topbar-group">
       <strong style="font-size:15px;">🥍 LAX Table</strong>
-      <button id="modeRunning" class="badge-btn active" onclick="setMode('running')">Running (1.5×)</button>
-      <button id="modeStop" class="badge-btn" onclick="setMode('stop')">Stop (1×)</button>
+      <button id="modeStop" class="badge-btn stop-active" onclick="setMode('stop')">Stop (1×)</button>
+      <button id="modeRunning1x" class="badge-btn" onclick="setMode('running1x')">Run (1×)</button>
+      <button id="modeRunning" class="badge-btn" onclick="setMode('running')">Run (1.5×)</button>
     </div>
     <div class="topbar-group">
       <select id="periodLenSelect" class="reg-select" onchange="changePeriodLen()" title="Quarter/Half length">
@@ -593,6 +615,7 @@
         <option value="8">8m Qtr</option>
         <option value="20">20m Half</option>
         <option value="25">25m Half</option>
+        <option value="custom">Custom…</option>
       </select>
       <select id="toCountSelect" class="reg-select" onchange="changeTOCount()" title="Timeouts per team">
         <option value="1">1 TO</option>
@@ -636,7 +659,7 @@
       </div>
 
       <div class="link-row">
-        <button id="linkPenBtn" class="badge-btn" onclick="toggleLinkPens()">🔓 Penalties: Unlinked</button>
+        <button id="linkPenBtn" class="badge-btn" onclick="toggleLinkPens()">🔓 Penalties: Unlinked (Clock Only)</button>
       </div>
 
       <div class="adjust-row">
@@ -729,7 +752,7 @@
         <button id="typeNR" class="seg-btn" onclick="selectType(false)">Non-Releasable (NR)</button>
       </div>
     </div>
-    <div id="modalHint" class="modal-hint">Running-time: 1:00 serves as 1:30</div>
+    <div id="modalHint" class="modal-hint">Stop-time: serves 1:00</div>
     <div class="seg-row-2" style="margin-top:4px;">
       <button onclick="closePenaltyModal()">Cancel</button>
       <button onclick="confirmAddPenalty()" style="background:var(--green);border-color:var(--green);">Start / Queue</button>
@@ -739,10 +762,11 @@
 
 <script>
   const PERIODS = ["Q1", "Q2", "Q3", "Q4", "OT"];
-  const STORAGE_KEY = "lax_table_v3";
+  const PRESET_LENS = [8, 10, 12, 20, 25];
+  const STORAGE_KEY = "lax_table_v4";
 
   let state = {
-    mode: "running",
+    mode: "stop", // 'stop' | 'running1x' | 'running' (1.5x)
     periodLenMin: 12,
     timeoutsPerTeam: 2,
     linkPenalties: false,
@@ -757,7 +781,7 @@
     clockSec: 12 * 60,
     homePens: [],
     awayPens: [],
-    events: [] // { ts, type: 'goal'|'penalty'|'release'|'timeout', team, jersey, baseSec, actualSec, releasable, text }
+        events: []
   };
 
   let running = false;
@@ -775,14 +799,26 @@
     } catch (e) {}
     document.getElementById("homeName").value = state.homeName;
     document.getElementById("awayName").value = state.awayName;
-    document.getElementById("periodLenSelect").value = String(state.periodLenMin);
+    syncPeriodSelect();
     document.getElementById("toCountSelect").value = String(state.timeoutsPerTeam);
     syncTOArrays();
     renderAll();
   }
 
+  function syncPeriodSelect() {
+    const sel = document.getElementById("periodLenSelect");
+    const customOpt = sel.querySelector('option[value="custom"]');
+    if (PRESET_LENS.includes(state.periodLenMin)) {
+      sel.value = String(state.periodLenMin);
+      customOpt.textContent = "Custom…";
+    } else {
+      customOpt.textContent = `Custom (${state.periodLenMin}m)`;
+      sel.value = "custom";
+    }
+  }
+
   function saveState() {
-     state.homeName = document.getElementById("homeName").value || "HOME";
+    state.homeName = document.getElementById("homeName").value || "HOME";
     state.awayName = document.getElementById("awayName").value || "AWAY";
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -866,11 +902,36 @@
     state.mode = mode;
     saveState();
     renderAll();
-    showToast(mode === "running" ? "Running Time: Penalties × 1.5" : "Stop Time: 1× Penalties");
+    if (mode === "running") {
+      showToast("Running Time: Penalties × 1.5");
+    } else if (mode === "running1x") {
+      showToast("Running Time: 1× Penalties");
+    } else {
+      showToast("Stop Time: 1× Penalties");
+    }
   }
 
   function changePeriodLen() {
-    state.periodLenMin = Number(document.getElementById("periodLenSelect").value);
+    const val = document.getElementById("periodLenSelect").value;
+    if (val === "custom") {
+      const input = prompt("Enter custom quarter/half length in minutes:", String(state.periodLenMin));
+      const num = parseFloat(input);
+      if (!Number.isFinite(num) || num <= 0) {
+        syncPeriodSelect();
+        return;
+      }
+      state.periodLenMin = num;
+      pauseClock();
+      state.clockSec = Math.round(num * 60);
+      syncPeriodSelect();
+      saveState();
+      renderClock();
+      renderPenalties();
+      showToast(`Period set to ${num}m`);
+      return;
+    }
+    state.periodLenMin = Number(val);
+    syncPeriodSelect();
     saveState();
     renderPenalties();
   }
@@ -962,12 +1023,25 @@
     renderPenalties();
   }
 
+  function adjustPenalty(team, id, delta) {
+    const key = team === "home" ? "homePens" : "awayPens";
+    const list = state[key];
+    const pen = list.find(p => p.id === id);
+    if (!pen) return;
+    pen.remaining = Math.max(0, pen.remaining + delta);
+    if (pen.remaining === 0) {
+      state[key] = list.filter(p => p.id !== id);
+    }
+    saveState();
+    renderPenalties();
+  }
+
   function setClockPreset(minutes) {
     pauseClock();
     state.clockSec = minutes * 60;
-    if ([8, 10, 12, 20, 25].includes(minutes)) {
+    if (PRESET_LENS.includes(minutes)) {
       state.periodLenMin = minutes;
-      document.getElementById("periodLenSelect").value = String(minutes);
+      syncPeriodSelect();
     }
     saveState();
     renderClock();
@@ -1051,22 +1125,28 @@
     updateModalUI();
   }
 
+  function getActualPenaltySec(baseSec) {
+    return state.mode === "running" ? Math.round(baseSec * 1.5) : baseSec;
+  }
+
   function updateModalUI() {
     document.querySelectorAll("#durBtns button").forEach(btn => {
       btn.classList.toggle("selected", Number(btn.dataset.sec) === modalDur);
     });
     document.getElementById("typeR").className = "seg-btn" + (modalReleasable ? " selected-r" : "");
     document.getElementById("typeNR").className = "seg-btn" + (!modalReleasable ? " selected-nr" : "");
-    const actualSec = state.mode === "running" ? Math.round(modalDur * 1.5) : modalDur;
-    document.getElementById("modalHint").textContent =
-      (state.mode === "running"
-        ? `Running-time: ${fmt(modalDur)} → ${fmt(actualSec)}`
-        : `Stop-time: serves ${fmt(actualSec)}`) + ` (${getReleaseLabel(actualSec)})`;
+    const actualSec = getActualPenaltySec(modalDur);
+    const label = state.mode === "running"
+      ? `Running 1.5×: ${fmt(modalDur)} → ${fmt(actualSec)}`
+      : state.mode === "running1x"
+        ? `Running 1×: serves ${fmt(actualSec)}`
+        : `Stop-time 1×: serves ${fmt(actualSec)}`;
+    document.getElementById("modalHint").textContent = `${label} (${getReleaseLabel(actualSec)})`;
   }
 
   function confirmAddPenalty() {
     const jersey = document.getElementById("penJersey").value.trim() || "?";
-    const actualSec = state.mode === "running" ? Math.round(modalDur * 1.5) : modalDur;
+    const actualSec = getActualPenaltySec(modalDur);
     const key = modalTeam === "home" ? "homePens" : "awayPens";
     const teamName = modalTeam === "home" ? state.homeName : state.awayName;
     const relLabel = getReleaseLabel(actualSec);
@@ -1127,7 +1207,7 @@
     state.homeTO = Array(state.timeoutsPerTeam).fill(false);
     state.awayTO = Array(state.timeoutsPerTeam).fill(false);
     state.periodIdx = 0;
-    state.clockSec = state.periodLenMin * 60;
+    state.clockSec = Math.round(state.periodLenMin * 60);
     state.homePens = [];
     state.awayPens = [];
     state.events = [];
@@ -1180,16 +1260,24 @@
         const relText = queued ? "Starts when box opens" : getReleaseLabel(p.remaining);
         return `
           <div class="pen-item ${queued ? "queued" : ""} ${expiring ? "expiring" : ""}">
-            <div class="pen-jersey">#${p.jersey}</div>
-            <div class="pen-meta">
-              <div class="pen-tags">
-                <span class="pen-tag ${p.releasable ? "tag-r" : "tag-nr"}">${p.releasable ? "R" : "NR"}</span>
-                ${queued ? `<span class="pen-tag tag-q">QUEUED</span>` : ""}
+            <div class="pen-top-row">
+              <div class="pen-jersey">#${p.jersey}</div>
+              <div class="pen-meta">
+                <div class="pen-tags">
+                  <span class="pen-tag ${p.releasable ? "tag-r" : "tag-nr"}">${p.releasable ? "R" : "NR"}</span>
+                  ${queued ? `<span class="pen-tag tag-q">QUEUED</span>` : ""}
+                </div>
+                <div class="pen-release">${relText}</div>
               </div>
-              <div class="pen-release">${relText}</div>
+              <div class="pen-time">${fmt(p.remaining)}</div>
+              <button class="pen-del" onclick="removePenalty('${team}', ${p.id})">✕</button>
             </div>
-            <div class="pen-time">${fmt(p.remaining)}</div>
-            <button class="pen-del" onclick="removePenalty('${team}', ${p.id})">✕</button>
+            <div class="pen-adj-row">
+              <button onclick="adjustPenalty('${team}', ${p.id}, -10)">−10s</button>
+              <button onclick="adjustPenalty('${team}', ${p.id}, -1)">−1s</button>
+              <button onclick="adjustPenalty('${team}', ${p.id}, 1)">+1s</button>
+              <button onclick="adjustPenalty('${team}', ${p.id}, 10)">+10s</button>
+            </div>
           </div>
         `;
       }).join("");
@@ -1241,8 +1329,9 @@
   function renderAll() {
     document.getElementById("homeScore").textContent = state.homeScore;
     document.getElementById("awayScore").textContent = state.awayScore;
-    document.getElementById("modeRunning").className = "badge-btn" + (state.mode === "running" ? " active" : "");
     document.getElementById("modeStop").className = "badge-btn" + (state.mode === "stop" ? " stop-active" : "");
+    document.getElementById("modeRunning1x").className = "badge-btn" + (state.mode === "running1x" ? " run1-active" : "");
+    document.getElementById("modeRunning").className = "badge-btn" + (state.mode === "running" ? " active" : "");
     renderClock();
     renderTimeouts();
     renderPenalties();
