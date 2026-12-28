@@ -771,4 +771,159 @@
       });
       if (released.length > 0) {
         state[oppKey] = kept;
-        showToast(`GOAL! Released ${oppNa
+        showToast(`GOAL! Released ${oppName} ${released.join(", ")}`);
+        beep(520, 0.2, "triangle");
+      }
+    }
+
+    saveState();
+    renderAll();
+  }
+
+  function toggleTO(team, idx) {
+    const key = team === "home" ? "homeTO" : "awayTO";
+    state[key][idx] = !state[key][idx];
+    saveState();
+    renderTimeouts();
+  }
+
+  // Penalty Modal
+  function openPenaltyModal(team) {
+    modalTeam = team;
+    modalDur = 60;
+    modalReleasable = true;
+    document.getElementById("penJersey").value = "";
+    document.getElementById("modalTitle").textContent =
+      `Add Penalty — ${team === "home" ? state.homeName : state.awayName}`;
+    updateModalUI();
+    document.getElementById("penModal").classList.add("open");
+    setTimeout(() => document.getElementById("penJersey").focus(), 100);
+  }
+
+  function closePenaltyModal() {
+    document.getElementById("penModal").classList.remove("open");
+  }
+
+  function selectDur(sec) {
+    modalDur = sec;
+    updateModalUI();
+  }
+
+  function selectType(isR) {
+    modalReleasable = isR;
+    updateModalUI();
+  }
+
+  function updateModalUI() {
+    document.querySelectorAll("#durBtns button").forEach(btn => {
+      btn.classList.toggle("selected", Number(btn.dataset.sec) === modalDur);
+    });
+    document.getElementById("typeR").className = "seg-btn" + (modalReleasable ? " selected-r" : "");
+    document.getElementById("typeNR").className = "seg-btn" + (!modalReleasable ? " selected-nr" : "");
+    const actualSec = state.mode === "running" ? Math.round(modalDur * 1.5) : modalDur;
+    document.getElementById("modalHint").textContent =
+      state.mode === "running"
+        ? `Running-time mode: ${fmt(modalDur)} serves as ${fmt(actualSec)}`
+        : `Stop-time mode: serves as ${fmt(actualSec)}`;
+  }
+
+  function confirmAddPenalty() {
+    const jersey = document.getElementById("penJersey").value.trim() || "?";
+    const actualSec = state.mode === "running" ? Math.round(modalDur * 1.5) : modalDur;
+    const key = modalTeam === "home" ? "homePens" : "awayPens";
+    state[key].push({
+      id: Date.now() + Math.random(),
+      jersey,
+      remaining: actualSec,
+      releasable: modalReleasable
+    });
+    closePenaltyModal();
+    saveState();
+    renderPenalties();
+  }
+
+  function removePenalty(team, id) {
+    const key = team === "home" ? "homePens" : "awayPens";
+    state[key] = state[key].filter(p => p.id !== id);
+    saveState();
+    renderPenalties();
+  }
+
+  function resetGame() {
+    if (!confirm("Reset scores, clock, timeouts, and all penalties?")) return;
+    pauseClock();
+    state.homeScore = 0;
+    state.awayScore = 0;
+    state.homeTO = [false, false];
+    state.awayTO = [false, false];
+    state.periodIdx = 0;
+    state.clockSec = 12 * 60;
+    state.homePens = [];
+    state.awayPens = [];
+    saveState();
+    renderAll();
+  }
+
+  // Renderers
+  function renderClock() {
+    document.getElementById("periodLabel").textContent = PERIODS[state.periodIdx];
+    const clockEl = document.getElementById("mainClock");
+    clockEl.textContent = fmt(state.clockSec);
+    clockEl.classList.toggle("stopped", !running && state.clockSec > 0);
+    clockEl.classList.toggle("expired", state.clockSec === 0);
+
+    const btn = document.getElementById("startPauseBtn");
+    btn.textContent = running ? "PAUSE" : "START";
+    btn.className = running ? "btn-pause" : "btn-start";
+  }
+
+  function renderTimeouts() {
+    ["home", "away"].forEach(team => {
+      const container = document.getElementById(team + "TO");
+      const arr = state[team + "TO"];
+      container.innerHTML = arr
+        .map((used, i) => `<div class="to-dot ${used ? "used" : ""}" onclick="toggleTO('${team}', ${i})"></div>`)
+        .join("");
+    });
+  }
+
+  function renderPenalties() {
+    ["home", "away"].forEach(team => {
+      const list = state[team + "Pens"];
+      const el = document.getElementById(team + "Pens");
+      if (list.length === 0) {
+        el.innerHTML = `<div class="pen-empty">No active penalties</div>`;
+        return;
+      }
+      el.innerHTML = list.map((p, idx) => {
+        const queued = idx >= 3;
+        const expiring = !queued && p.remaining <= 10;
+        return `
+          <div class="pen-item ${queued ? "queued" : ""} ${expiring ? "expiring" : ""}">
+            <div class="pen-jersey">#${p.jersey}</div>
+            <div class="pen-meta">
+              <span class="pen-tag ${p.releasable ? "tag-r" : "tag-nr"}">${p.releasable ? "RELEASABLE" : "NON-RELEASABLE"}</span>
+              ${queued ? `<span class="pen-tag tag-q">QUEUED (#${idx + 1})</span>` : ""}
+            </div>
+            <div class="pen-time">${fmt(p.remaining)}</div>
+            <button class="pen-del" onclick="removePenalty('${team}', ${p.id})">✕</button>
+          </div>
+        `;
+      }).join("");
+    });
+  }
+
+  function renderAll() {
+    document.getElementById("homeScore").textContent = state.homeScore;
+    document.getElementById("awayScore").textContent = state.awayScore;
+    document.getElementById("modeRunning").className = "badge-btn" + (state.mode === "running" ? " active" : "");
+    document.getElementById("modeStop").className = "badge-btn" + (state.mode === "stop" ? " stop-active" : "");
+    renderClock();
+    renderTimeouts();
+    renderPenalties();
+  }
+
+  loadState();
+</script>
+</body>
+</html>
